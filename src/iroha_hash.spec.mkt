@@ -1,0 +1,6 @@
+/// Iroha Hash::new over the supplied bytes. The final digest byte carries the nonzero marker.
+pub fn hash_bytes(bytes: &[u8]) -> [u8; 32];
+
+/// Marked digest of the first used bytes.
+pub fn hash_prefix(bytes: &[u8], used: usize) -> [u8; 32]
+    requires used <= bytes.len();

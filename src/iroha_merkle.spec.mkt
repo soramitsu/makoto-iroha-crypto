@@ -1,0 +1,14 @@
+/// V1 typed-leaf Merkle accumulator. Each set bit in count owns one subtree.
+#[derive(Copy)]
+pub struct Frontier {
+    count: u64,
+    nodes: [u8; 2048],
+}
+
+pub fn empty() -> Frontier;
+
+/// Append one already marked application digest, in consensus order.
+pub fn append(tree: &mut Frontier, digest: &[u8; 32]) -> bool;
+
+/// Return the current root without consuming the accumulator.
+pub fn root(tree: &Frontier) -> Option<[u8; 32]>;

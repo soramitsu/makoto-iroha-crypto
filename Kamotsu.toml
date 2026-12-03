@@ -1,0 +1,13 @@
+[package]
+name = "iroha_crypto"
+version = "0.1.0"
+edition = "2027"
+
+[toolchain]
+makoto = "0.1.0"
+
+[library]
+modules = ["iroha_hash", "iroha_merkle"]
+
+[dependencies]
+blake2 = { path = "../blake2" }

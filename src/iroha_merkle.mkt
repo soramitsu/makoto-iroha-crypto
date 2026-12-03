@@ -1,0 +1,237 @@
+pub fn empty() -> Frontier {
+    Frontier { count: 0, nodes: [0u8; 2048] }
+}
+
+// The zero byte immediately following each ASCII domain belongs to the tag.
+fn leaf(digest: &[u8; 32]) -> [u8; 32] {
+    let domain = b"iroha:merkle:leaf:v1";
+    let mut data = [0u8; 53];
+    let mut i: usize = 0;
+    while i < 32
+        invariant i <= 32
+        decreases 32 - i
+    {
+        if i < 20 {
+            data[i] = domain[i];
+        }
+        data[21 + i] = digest[i];
+        i += 1;
+    }
+    iroha_hash::hash_bytes(&data)
+}
+
+fn pair(tree: &Frontier, level: usize, right: &[u8; 32]) -> [u8; 32]
+    requires level < 64
+{
+    let domain = b"iroha:merkle:internal:v1";
+    let mut data = [0u8; 89];
+    let mut i: usize = 0;
+    while i < 32
+        invariant i <= 32
+        decreases 32 - i
+    {
+        if i < 24 {
+            data[i] = domain[i];
+        }
+        data[25 + i] = tree.nodes[level * 32 + i];
+        data[57 + i] = right[i];
+        i += 1;
+    }
+    iroha_hash::hash_bytes(&data)
+}
+
+pub fn append(tree: &mut Frontier, digest: &[u8; 32]) -> bool {
+    if tree.count == u64::MAX || (digest[31] & 1) == 0 {
+        return false;
+    }
+    let mut node = leaf(&digest);
+    let mut bits = tree.count;
+    let mut level: usize = 0;
+    while (bits & 1) == 1 && level < 64
+        invariant level <= 64
+        decreases 64 - level
+    {
+        node = pair(&tree, level, &node);
+        bits = bits >> 1;
+        level += 1;
+    }
+    if level == 64 {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < 32
+        invariant i <= 32
+        decreases 32 - i
+    {
+        tree.nodes[level * 32 + i] = node[i];
+        i += 1;
+    }
+    tree.count += 1;
+    true
+}
+
+pub fn root(tree: &Frontier) -> Option<[u8; 32]> {
+    if tree.count == 0 {
+        return None;
+    }
+    // Promote a lone right subtree unchanged across missing levels.
+    let mut bits = tree.count;
+    let mut level: usize = 0;
+    let mut have_right = false;
+    let mut node = [0u8; 32];
+    while bits != 0 && level < 64
+        invariant level <= 64
+        decreases 64 - level
+    {
+        if (bits & 1) == 1 {
+            if have_right {
+                node = pair(&tree, level, &node);
+            } else {
+                let mut i: usize = 0;
+                while i < 32
+                    invariant i <= 32
+                    decreases 32 - i
+                {
+                    node[i] = tree.nodes[level * 32 + i];
+                    i += 1;
+                }
+                have_right = true;
+            }
+        }
+        bits = bits >> 1;
+        level += 1;
+    }
+    Some(node)
+}
+
+#[test]
+fn typed_roots_and_odd_promotion() {
+    let mut tree = empty();
+    let invalid = [0u8; 32];
+    let refused = append(&mut tree, &invalid);
+    let initial = root(&tree);
+    assert !refused && initial == None;
+    let mut i: usize = 0;
+    while i < 7
+        invariant i <= 7
+        decreases 7 - i
+    {
+        let digest = [(2 * i + 1) as% u8; 32];
+        let ok = append(&mut tree, &digest);
+        assert ok;
+        let actual = root(&tree);
+
+        if i == 0 {
+            let expected: [u8; 32] = [
+                241,
+                97,
+                189,
+                156,
+                64,
+                143,
+                184,
+                240,
+                117,
+                71,
+                96,
+                194,
+                3,
+                188,
+                27,
+                126,
+                51,
+                144,
+                188,
+                53,
+                145,
+                70,
+                255,
+                127,
+                85,
+                98,
+                64,
+                73,
+                11,
+                116,
+                24,
+                217,
+            ];
+            assert actual == Some(expected);
+        }
+        if i == 3 {
+            let expected: [u8; 32] = [
+                106,
+                77,
+                166,
+                232,
+                195,
+                204,
+                239,
+                12,
+                39,
+                130,
+                134,
+                182,
+                82,
+                244,
+                190,
+                26,
+                143,
+                42,
+                8,
+                91,
+                239,
+                97,
+                14,
+                241,
+                227,
+                116,
+                98,
+                45,
+                90,
+                149,
+                159,
+                61,
+            ];
+            assert actual == Some(expected);
+        }
+        if i == 6 {
+            let expected: [u8; 32] = [
+                228,
+                243,
+                223,
+                162,
+                41,
+                66,
+                103,
+                38,
+                84,
+                20,
+                137,
+                92,
+                91,
+                47,
+                169,
+                241,
+                206,
+                105,
+                209,
+                124,
+                197,
+                17,
+                16,
+                209,
+                116,
+                59,
+                43,
+                37,
+                231,
+                249,
+                50,
+                145,
+            ];
+            assert actual == Some(expected);
+        }
+        i += 1;
+    }
+}
