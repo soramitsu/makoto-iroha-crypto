@@ -1,0 +1,2 @@
+/// Authenticate Iroha's BLS-normal proof of possession for a compressed G1 key.
+pub fn verify(key: &[u8; 48], possession: &[u8; 96]) -> bool;

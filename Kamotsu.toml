@@ -7,7 +7,8 @@ edition = "2027"
 makoto = "0.1.0"
 
 [library]
-modules = ["iroha_hash", "iroha_merkle"]
+modules = ["iroha_hash", "iroha_merkle", "bls_pop"]
 
 [dependencies]
 blake2 = { path = "../blake2" }
+blst = { path = "../blst" }

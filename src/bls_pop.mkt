@@ -1,0 +1,30 @@
+pub fn verify(key: &[u8; 48], possession: &[u8; 96]) -> bool {
+    let domain = b"iroha:bls:pop:v1";
+    let mut material = [0u8; 64];
+    let mut i: usize = 0;
+    while i < domain.len()
+        decreases domain.len() - i
+    {
+        material[i] = domain[i];
+        i += 1;
+    }
+    let mut j: usize = 0;
+    while j < 48
+        decreases 48 - j
+    {
+        material[i + j] = key[j];
+        j += 1;
+    }
+    let digest = iroha_hash::hash_bytes(&material);
+    let dst = [1u8];
+    let prefix = b"BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_NUL_for signing messages";
+    bls_min_pk::verify(&key, &digest, &possession, &dst, &prefix)
+}
+
+#[test]
+fn malformed_pop_is_rejected() {
+    let key = [0u8; 48];
+    let possession = [0u8; 96];
+    let ok = verify(&key, &possession);
+    assert !ok;
+}

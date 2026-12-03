@@ -1,9 +1,10 @@
-# Iroha marked hashes and typed Merkle roots
+# Iroha hashes, Merkle roots and BLS proofs of possession
 
 Marked BLAKE2b-256 and incremental V1 typed Merkle roots. These primitives support development and interoperability testing. Production qualification remains open.
 
 ## Modules
 
+- [bls_pop](src/bls_pop.spec.mkt) verifies the key-bound BLS-normal proof used for Iroha validator admission. The signed message is the marked hash of `iroha:bls:pop:v1` followed by the compressed key. The w3f BLS-normal augmentation and one-byte domain apply to this proof. Run the checked native [Rust-generated fixture](conformance/src/main.mkt) for positive, wrong-key and changed-proof cases.
 - [iroha_hash](src/iroha_hash.spec.mkt) · [implementation](src/iroha_hash.mkt)
 - [iroha_merkle](src/iroha_merkle.spec.mkt) · [implementation](src/iroha_merkle.mkt)
 
@@ -13,9 +14,13 @@ This [Makoto](https://github.com/soramitsu/makoto) source library uses the packa
 
 ```sh
 git clone https://github.com/soramitsu/makoto-blake2.git blake2
+git clone https://github.com/soramitsu/makoto-blst.git blst
+git clone https://github.com/soramitsu/makoto-sha2.git sha2
 git clone https://github.com/soramitsu/makoto-iroha-crypto.git iroha_crypto
 kamotsu --package iroha_crypto check
 kamotsu --package iroha_crypto test
+kamotsu --package iroha_crypto/conformance build
+iroha_crypto/conformance/target/debug/iroha_pop_vector
 ```
 
 A sibling application can import the package from its `Kamotsu.toml`.
