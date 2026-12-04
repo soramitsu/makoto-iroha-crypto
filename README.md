@@ -5,7 +5,7 @@ Marked BLAKE2b-256 and incremental V1 typed Merkle roots. These primitives suppo
 ## Modules
 
 - [bls_pop](src/bls_pop.spec.mkt) verifies the key-bound BLS-normal proof used for Iroha validator admission. The signed message is the marked hash of `iroha:bls:pop:v1` followed by the compressed key. The w3f BLS-normal augmentation and one-byte domain apply to this proof. Run the checked native [Rust-generated fixture](conformance/src/main.mkt) for positive, wrong-key and changed-proof cases.
-- [iroha_hash](src/iroha_hash.spec.mkt) · [implementation](src/iroha_hash.mkt)
+- [iroha_hash](src/iroha_hash.spec.mkt) hashes complete byte slices, initialized prefixes and checked subranges with the Iroha nonzero marker. [Implementation](src/iroha_hash.mkt)
 - [iroha_merkle](src/iroha_merkle.spec.mkt) · [implementation](src/iroha_merkle.mkt)
 
 ## Use with Kamotsu
