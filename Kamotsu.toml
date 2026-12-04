@@ -7,8 +7,10 @@ edition = "2027"
 makoto = "0.1.0"
 
 [library]
-modules = ["iroha_hash", "iroha_merkle", "bls_pop"]
+modules = ["iroha_hash", "iroha_merkle", "bls_pop", "iroha_secp256k1"]
 
 [dependencies]
+k256 = { path = "../k256" }
+sha2 = { path = "../sha2" }
 blake2 = { path = "../blake2" }
 blst = { path = "../blst" }

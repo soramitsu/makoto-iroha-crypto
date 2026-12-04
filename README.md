@@ -1,6 +1,8 @@
-# Iroha hashes, Merkle roots and BLS proofs of possession
+# Iroha hashes, Merkle roots and signature verification
 
 Marked BLAKE2b-256 and incremental V1 typed Merkle roots. These primitives support development and interoperability testing. Production qualification remains open.
+
+The `iroha_secp256k1` module verifies compact low-S ECDSA signatures using the compressed Iroha key and SHA-256 of the supplied message. [Makoto k256](https://github.com/soramitsu/makoto-k256)
 
 ## Modules
 
@@ -15,6 +17,7 @@ This [Makoto](https://github.com/soramitsu/makoto) source library uses the packa
 ```sh
 git clone https://github.com/soramitsu/makoto-blake2.git blake2
 git clone https://github.com/soramitsu/makoto-blst.git blst
+git clone https://github.com/soramitsu/makoto-k256.git k256
 git clone https://github.com/soramitsu/makoto-sha2.git sha2
 git clone https://github.com/soramitsu/makoto-iroha-crypto.git iroha_crypto
 kamotsu --package iroha_crypto check

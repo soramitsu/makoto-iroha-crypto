@@ -1,0 +1,17 @@
+pub fn verify(key: &[u8; 33], message: &[u8], signature: &[u8; 64]) -> bool {
+    if key[0] != 2 && key[0] != 3 {
+        return false;
+    }
+    let digest = sha2::digest(&message);
+    secp256k1::verify_prehash(&key, 33, &digest, &signature)
+}
+
+#[test]
+fn iroha_refuses_the_compact_x_only_encoding() {
+    let mut key = [0u8; 33];
+    key[0] = 5;
+    let message = [3u8; 32];
+    let signature = [1u8; 64];
+    let ok = verify(&key, &message, &signature);
+    assert !ok;
+}
