@@ -1,0 +1,39 @@
+/// Per-message SM4-CCM context from the original Iroha Sm4Key parameters.
+#[derive(Copy)]
+pub struct Cipher {
+    keys: [u32; 32],
+    b0: [u8; 16],
+    a0: [u8; 16],
+    aad_len: usize,
+    size: usize,
+    tag_len: usize,
+}
+
+/// Select a 7–13 byte nonce and an even tag width from 4 through 16.
+/// The message length must fit the counter width selected by the nonce.
+pub fn start(
+    key: &[u8; 16],
+    nonce: &[u8; 13],
+    nonce_len: usize,
+    aad_len: usize,
+    size: usize,
+    tag_len: usize,
+) -> Option<Cipher>;
+
+/// Compute the transmitted tag over plaintext or ciphertext at the indicated offsets.
+/// Ciphertext is authenticated without writing plaintext to caller memory.
+pub fn tag(
+    cipher: &Cipher,
+    aad: &[u8],
+    aad_start: usize,
+    data: &[u8],
+    data_start: usize,
+    encrypted: bool,
+) -> Option<[u8; 16]>;
+
+/// Check every byte of the selected tag before the caller releases any plaintext.
+pub fn verify_tag(cipher: &Cipher, computed: &[u8; 16], wire: &[u8], start: usize) -> bool;
+
+/// Apply the CCM counter stream to an initialized message in place.
+/// For decryption, authenticate the ciphertext and supplied tag first.
+pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool;
