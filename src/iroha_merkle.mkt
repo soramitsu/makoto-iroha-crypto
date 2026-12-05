@@ -44,9 +44,17 @@ pub fn append(tree: &mut Frontier, digest: &[u8; 32]) -> bool {
     if tree.count == u64::MAX || (digest[31] & 1) == 0 {
         return false;
     }
-    let mut node = leaf(&digest);
-    let mut bits = tree.count;
-    let mut level: usize = 0;
+    merge_subtree(&mut tree, leaf(&digest), 0)
+}
+
+// Insert a complete subtree into the binary frontier at its actual height.
+// The caller checks count alignment and available count space before hashing.
+fn merge_subtree(tree: &mut Frontier, subtree: [u8; 32], initial_level: usize) -> bool
+    requires initial_level < 64
+{
+    let mut node = subtree;
+    let mut bits = tree.count >> (initial_level as u32);
+    let mut level = initial_level;
     while (bits & 1) == 1 && level < 64
         invariant level <= 64
         decreases 64 - level
@@ -66,7 +74,7 @@ pub fn append(tree: &mut Frontier, digest: &[u8; 32]) -> bool {
         tree.nodes[level * 32 + i] = node[i];
         i += 1;
     }
-    tree.count += 1;
+    tree.count += 1u64 << (initial_level as u32);
     true
 }
 
@@ -384,4 +392,69 @@ fn batch_checks_shape_markers_and_ragged_right_edge() {
     digests[223] = 2;
     let unmarked = root_from_marked(&digests, &mut work);
     assert truncated == None && too_short == None && unmarked == None;
+}
+
+pub fn append_group(tree: &mut Frontier, digests: &[u8], work: &mut [u8]) -> bool {
+    let n = (digests.len() / 32) as u64;
+    if n == 0 || (n & (n - 1)) != 0 || (tree.count & (n - 1)) != 0 || u64::MAX - tree.count < n {
+        return false;
+    }
+    let grouped = root_from_marked(&digests, &mut work);
+    let node = match grouped {
+        Some(h) => h,
+        None => {
+            return false;
+        }
+    };
+    let mut width = n;
+    let mut height = 0usize;
+    while width > 1
+        decreases width
+    {
+        width >>= 1;
+        height += 1;
+    }
+    merge_subtree(&mut tree, node, height)
+}
+
+#[test]
+fn aligned_groups_preserve_order_and_keep_the_frontier_on_refusal() {
+    let mut tree = empty();
+    let mut serial = empty();
+    let mut digest = [0u8; 32];
+    digest[31] = 1;
+    let mut group = [0u8; 64];
+    group[31] = 1;
+    group[63] = 1;
+    let mut scratch = [0u8; 64];
+    let ok = append_group(&mut tree, &group, &mut scratch);
+    let a = append(&mut serial, &digest);
+    let b = append(&mut serial, &digest);
+    let batched_root = root(&tree);
+    let serial_root = root(&serial);
+    assert ok && a && b && batched_root == serial_root;
+    let odd = append(&mut tree, &digest);
+    let saved = tree;
+    let misaligned = append_group(&mut tree, &group, &mut scratch);
+    assert odd && !misaligned && tree == saved;
+    group[31] = 0;
+    let fresh = empty();
+    let mut invalid = fresh;
+    let bad = append_group(&mut invalid, &group, &mut scratch);
+    assert !bad && invalid == fresh;
+    let mut short = [0u8; 63];
+    group[31] = 1;
+    let missing = append_group(&mut invalid, &group, &mut short);
+    let incomplete = [1u8; 33];
+    let length = append_group(&mut invalid, &incomplete, &mut scratch);
+    let three = [1u8; 96];
+    let mut enough = [0u8; 96];
+    let uneven = append_group(&mut invalid, &three, &mut enough);
+    let no_bytes = [0u8; 0];
+    let none = append_group(&mut invalid, &no_bytes, &mut scratch);
+    assert !missing && !length && !uneven && !none && invalid == fresh;
+    invalid.count = u64::MAX - 1;
+    let full = invalid;
+    let overflow = append_group(&mut invalid, &group, &mut scratch);
+    assert !overflow && invalid == full;
 }

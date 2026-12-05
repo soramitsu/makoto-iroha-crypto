@@ -18,3 +18,8 @@ pub fn root(tree: &Frontier) -> Option<[u8; 32]>;
 /// be overwritten. Reject empty input, partial digests, missing marker bits
 /// and insufficient workspace. Unpaired right-edge nodes are promoted.
 pub fn root_from_marked(digests: &[u8], work: &mut [u8]) -> Option<[u8; 32]>;
+
+/// Append an aligned power-of-two group of marked digests. The group must start
+/// at a multiple of its own leaf count in the frontier. Invalid shape, markers,
+/// workspace or count overflow leave the frontier unchanged.
+pub fn append_group(tree: &mut Frontier, digests: &[u8], work: &mut [u8]) -> bool;
