@@ -12,3 +12,9 @@ pub fn append(tree: &mut Frontier, digest: &[u8; 32]) -> bool;
 
 /// Return the current root without consuming the accumulator.
 pub fn root(tree: &Frontier) -> Option<[u8; 32]>;
+
+/// Return the V1 typed root of a contiguous sequence of already marked
+/// 32-byte digests. Work holds one byte per input byte; its contents can
+/// be overwritten. Reject empty input, partial digests, missing marker bits
+/// and insufficient workspace. Unpaired right-edge nodes are promoted.
+pub fn root_from_marked(digests: &[u8], work: &mut [u8]) -> Option<[u8; 32]>;

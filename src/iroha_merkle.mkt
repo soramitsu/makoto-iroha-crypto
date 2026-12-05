@@ -235,3 +235,153 @@ fn typed_roots_and_odd_promotion() {
         i += 1;
     }
 }
+// Each job owns the left slot of a disjoint subtree. A right-edge node
+// with no sibling survives the level at its original position.
+fn hash_level(nodes: &mut [u8], stride: usize, jobs: usize, leaves: bool) {
+    let leaf_tag = b"iroha:merkle:leaf:v1";
+    let pair_tag = b"iroha:merkle:internal:v1";
+    let mut job: usize = 0;
+    while job < jobs
+        decreases jobs - job
+    {
+        let offset = job * stride;
+        let mut message = [0u8; 89];
+        let mut size: usize = 53;
+        let mut j: usize = 0;
+        if leaves {
+            while j < 20
+                decreases 20 - j
+            {
+                message[j] = leaf_tag[j];
+                j += 1;
+            }
+            j = 0;
+            while j < 32
+                decreases 32 - j
+            {
+                message[21 + j] = nodes[offset + j];
+                j += 1;
+            }
+        } else {
+            size = 89;
+            while j < 24
+                decreases 24 - j
+            {
+                message[j] = pair_tag[j];
+                j += 1;
+            }
+            j = 0;
+            while j < 32
+                decreases 32 - j
+            {
+                message[25 + j] = nodes[offset + j];
+                message[57 + j] = nodes[offset + stride / 2 + j];
+                j += 1;
+            }
+        }
+        let mut digest = [0u8; 32];
+        let ok = blake2::blake2b_prefix(&message, size, &mut digest);
+        assert ok;
+        digest[31] |= 1;
+        j = 0;
+        while j < 32
+            decreases 32 - j
+        {
+            nodes[offset + j] = digest[j];
+            j += 1;
+        }
+        job += 1;
+    }
+}
+
+pub fn root_from_marked(digests: &[u8], work: &mut [u8]) -> Option<[u8; 32]> {
+    let size = digests.len();
+    if size == 0 || size % 32 != 0 || work.len() < size {
+        return None;
+    }
+    let mut remaining = size / 32;
+    let mut i: usize = 0;
+    while i < remaining
+        decreases remaining - i
+    {
+        if (digests[i * 32 + 31] & 1) == 0 {
+            return None;
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < size
+        decreases size - i
+    {
+        work[i] = digests[i];
+        i += 1;
+    }
+    hash_level(&mut work, 32, remaining, true);
+    let mut stride: usize = 32;
+    while remaining > 1
+        decreases remaining
+    {
+        // The last split may span a virtual subtree larger than the addressed
+        // slice. Adding the span must still be representable.
+        if stride > usize::MAX / 2 {
+            // Only a final pair can have this virtual-width overflow.
+            let mut tree = empty();
+            let mut j: usize = 0;
+            let mut right = [0u8; 32];
+            while j < 32
+                decreases 32 - j
+            {
+                tree.nodes[j] = work[j];
+                right[j] = work[stride + j];
+                j += 1;
+            }
+            return Some(pair(&tree, 0, &right));
+        }
+        stride *= 2;
+        hash_level(&mut work, stride, remaining / 2, false);
+        remaining = remaining / 2 + remaining % 2;
+    }
+    let mut out = [0u8; 32];
+    i = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        out[i] = work[i];
+        i += 1;
+    }
+    Some(out)
+}
+
+#[test]
+fn batch_checks_shape_markers_and_ragged_right_edge() {
+    let mut digests = [3u8; 224];
+    let mut work = [0u8; 225];
+    work[224] = 73;
+    let mut frontier = empty();
+    let mut i: usize = 0;
+    while i < 7
+        decreases 7 - i
+    {
+        let d = [(2 * i + 1) as u8; 32];
+        let appended = append(&mut frontier, &d);
+        assert appended;
+        let mut j: usize = 0;
+        while j < 32
+            decreases 32 - j
+        {
+            digests[i * 32 + j] = d[j];
+            j += 1;
+        }
+        i += 1;
+    }
+    let expected = root(&frontier);
+    let found = root_from_marked(&digests, &mut work);
+    assert expected == found && work[224] == 73;
+    let mut small = [0u8; 31];
+    let incomplete = [1u8; 33];
+    let truncated = root_from_marked(&incomplete, &mut work);
+    let too_short = root_from_marked(&digests, &mut small);
+    digests[223] = 2;
+    let unmarked = root_from_marked(&digests, &mut work);
+    assert truncated == None && too_short == None && unmarked == None;
+}

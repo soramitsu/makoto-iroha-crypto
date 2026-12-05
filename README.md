@@ -2,7 +2,7 @@
 
 The SM4-GCM and SM4-CCM open paths compare the complete selected tag with the [Makoto subtle library](https://github.com/soramitsu/makoto-subtle).
 
-Marked BLAKE2b-256 and incremental V1 typed Merkle roots. These primitives support development and interoperability testing. Production qualification remains open.
+Marked BLAKE2b-256 and V1 typed Merkle roots from streaming or contiguous digests. These primitives support development and interoperability testing. Production qualification remains open.
 
 The `iroha_secp256k1` module verifies compact low-S ECDSA signatures using the compressed Iroha key and SHA-256 of the supplied message. [Makoto k256](https://github.com/soramitsu/makoto-k256)
 
@@ -12,7 +12,7 @@ The SM4-CCM implementation uses the independent [SM4 block cipher](https://githu
 
 - [bls_pop](src/bls_pop.spec.mkt) verifies the key-bound BLS-normal proof used for Iroha validator admission. The signed message is the marked hash of `iroha:bls:pop:v1` followed by the compressed key. The w3f BLS-normal augmentation and one-byte domain apply to this proof. Run the checked native [Rust-generated fixture](conformance/src/main.mkt) for positive, wrong-key and changed-proof cases.
 - [iroha_hash](src/iroha_hash.spec.mkt) hashes complete byte slices, initialized prefixes and checked subranges with the Iroha nonzero marker. [Implementation](src/iroha_hash.mkt)
-- [iroha_merkle](src/iroha_merkle.spec.mkt) · [implementation](src/iroha_merkle.mkt)
+- [iroha_merkle](src/iroha_merkle.spec.mkt) computes the V1 root with a fixed frontier. When all marked digests are contiguous, `root_from_marked` uses caller-owned scratch of the same byte length. Its disjoint subtrees can be hashed concurrently at each level. [Implementation](src/iroha_merkle.mkt)
 
 The `sm4_ccm` module implements Iroha's SM4-CCM counter and authentication operation over caller-owned buffers. Its invocation binds the nonce, tag width and both message lengths. `tag` can authenticate ciphertext without releasing plaintext. `verify_tag` checks all selected tag bytes before the IVM applies the counter stream. Its test uses Iroha's RFC 8998 Appendix A.2 vector.
 
