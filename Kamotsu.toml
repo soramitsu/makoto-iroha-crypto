@@ -10,6 +10,7 @@ makoto = "0.1.0"
 modules = ["iroha_hash", "iroha_merkle", "bls_pop", "iroha_secp256k1", "sm4_ccm", "sm4_gcm"]
 
 [dependencies]
+subtle = { path = "../subtle" }
 ctr = { path = "../ctr" }
 ghash = { path = "../ghash" }
 sm4 = { path = "../sm4" }

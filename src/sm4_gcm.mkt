@@ -325,18 +325,7 @@ fn rfc8998_appendix_a1_matches_the_iroha_rust_vector() {
 }
 
 pub fn verify_tag(expected: &[u8; 16], wire: &[u8], start: usize) -> bool {
-    if start > wire.len() || 16 > wire.len() - start {
-        return false;
-    }
-    let mut diff = 0u8;
-    let mut i: usize = 0;
-    while i < 16
-        decreases 16 - i
-    {
-        diff |= expected[i] ^ wire[start + i];
-        i += 1;
-    }
-    diff == 0
+    subtle::reveal(subtle::equal_range(&expected, 0, &wire, start, 16))
 }
 
 #[test]

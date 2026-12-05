@@ -1,5 +1,7 @@
 # Iroha hashes, Merkle roots and signature verification
 
+The SM4-GCM and SM4-CCM open paths compare the complete selected tag with the [Makoto subtle library](https://github.com/soramitsu/makoto-subtle).
+
 Marked BLAKE2b-256 and incremental V1 typed Merkle roots. These primitives support development and interoperability testing. Production qualification remains open.
 
 The `iroha_secp256k1` module verifies compact low-S ECDSA signatures using the compressed Iroha key and SHA-256 of the supplied message. [Makoto k256](https://github.com/soramitsu/makoto-k256)

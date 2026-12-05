@@ -164,18 +164,7 @@ pub fn tag(
 }
 
 pub fn verify_tag(cipher: &Cipher, computed: &[u8; 16], wire: &[u8], start: usize) -> bool {
-    if start > wire.len() || cipher.tag_len > wire.len() - start {
-        return false;
-    }
-    let mut diff = 0u8;
-    let mut i: usize = 0;
-    while i < cipher.tag_len
-        decreases cipher.tag_len - i
-    {
-        diff |= computed[i] ^ wire[start + i];
-        i += 1;
-    }
-    diff == 0
+    subtle::reveal(subtle::equal_range(&computed, 0, &wire, start, cipher.tag_len))
 }
 
 pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool {
