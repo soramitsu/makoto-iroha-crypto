@@ -1,0 +1,32 @@
+/// RFC 8998 SM4-GCM with the original Iroha 96-bit nonce and full tag.
+#[derive(Copy)]
+pub struct Cipher {
+    keys: [u32; 32],
+    counter: [u8; 16],
+    hash_key: [u8; 16],
+    tag_mask: [u8; 16],
+    aad_len: usize,
+    size: usize,
+}
+
+/// Reject data which would wrap the 32-bit counter or overflow a stored bit length.
+pub fn valid_lengths(aad: u64, data: u64) -> bool;
+
+/// Bind one key, nonce and two lengths for an independent message.
+pub fn start(key: &[u8; 16], nonce: &[u8; 12], aad_len: usize, size: usize) -> Option<Cipher>;
+
+/// Authenticate ciphertext, or derive and authenticate ciphertext from plaintext, without releasing it.
+pub fn tag(
+    cipher: &Cipher,
+    aad: &[u8],
+    aad_start: usize,
+    data: &[u8],
+    data_start: usize,
+    encrypted: bool,
+) -> Option<[u8; 16]>;
+
+/// Apply the stream in place to exactly the initialized payload. Verify the tag before releasing plaintext.
+pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool;
+
+/// Compare a complete transmitted tag at the supplied offset before decryption.
+pub fn verify_tag(expected: &[u8; 16], wire: &[u8], start: usize) -> bool;

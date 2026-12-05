@@ -1,0 +1,351 @@
+pub fn valid_lengths(aad: u64, data: u64) -> bool {
+    aad <= u64::MAX / 8 && data <= 68719476704
+}
+
+pub fn start(key: &[u8; 16], nonce: &[u8; 12], aad_len: usize, size: usize) -> Option<Cipher> {
+    if !valid_lengths(aad_len as u64, size as u64) {
+        return None;
+    }
+    let keys = sm4_block::schedule(&key);
+    let zero = [0u8; 16];
+    let hash_key = sm4_block::encrypt(&keys, &zero);
+    let mut counter = zero;
+    let mut i: usize = 0;
+    while i < 12
+        decreases 12 - i
+    {
+        counter[i] = nonce[i];
+        i += 1;
+    }
+    counter[15] = 1;
+    let tag_mask = sm4_block::encrypt(&keys, &counter);
+    Some(Cipher {
+        keys: keys,
+        counter: counter,
+        hash_key: hash_key,
+        tag_mask: tag_mask,
+        aad_len: aad_len,
+        size: size,
+    })
+}
+
+fn stream(cipher: &Cipher, offset: usize) -> [u8; 16] {
+    // valid_lengths reserves J0 and bounds every payload block to this counter domain.
+    let position = (1 + offset / 16) as u32;
+    let counter = ctr32_be::block_at(&cipher.counter, position);
+    sm4_block::encrypt(&cipher.keys, &counter)
+}
+
+pub fn tag(
+    cipher: &Cipher,
+    aad: &[u8],
+    aad_start: usize,
+    data: &[u8],
+    data_start: usize,
+    encrypted: bool,
+) -> Option<[u8; 16]> {
+    if aad_start > aad.len()
+        || cipher.aad_len > aad.len() - aad_start
+        || data_start > data.len()
+        || cipher.size > data.len() - data_start {
+        return None;
+    }
+    let mut hash = ghash::new(&cipher.hash_key);
+    let valid = ghash::update_padded_range(&mut hash, &aad, aad_start, aad_start + cipher.aad_len);
+    assert valid;
+    if encrypted {
+        let updated = ghash::update_padded_range(
+            &mut hash,
+            &data,
+            data_start,
+            data_start + cipher.size,
+        );
+        assert updated;
+    } else {
+        let mut offset: usize = 0;
+        while offset < cipher.size
+            decreases cipher.size - offset
+        {
+            let mask = stream(&cipher, offset);
+            let mut block = [0u8; 16];
+            let width = if cipher.size - offset < 16 { cipher.size - offset } else { 16usize };
+            let mut i: usize = 0;
+            while i < width
+                decreases width - i
+            {
+                block[i] = data[data_start + offset + i] ^ mask[i];
+                i += 1;
+            }
+            ghash::update(&mut hash, &block);
+            offset += width;
+        }
+    }
+    let mut lengths = [0u8; 16];
+    let mut a = 8 * cipher.aad_len as u64;
+    let mut n = 8 * cipher.size as u64;
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        lengths[7 - i] = a as% u8;
+        lengths[15 - i] = n as% u8;
+        a = a >> 8;
+        n = n >> 8;
+        i += 1;
+    }
+    ghash::update(&mut hash, &lengths);
+    let mut digest = ghash::finalize(&hash);
+    i = 0;
+    while i < 16
+        decreases 16 - i
+    {
+        digest[i] ^= cipher.tag_mask[i];
+        i += 1;
+    }
+    Some(digest)
+}
+
+pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool {
+    if start > bytes.len() || cipher.size > bytes.len() - start {
+        return false;
+    }
+    let mut mask = [0u8; 16];
+    let mut i: usize = 0;
+    while i < cipher.size
+        decreases cipher.size - i
+    {
+        if i % 16 == 0 {
+            mask = stream(&cipher, i);
+        }
+        bytes[start + i] ^= mask[i % 16];
+        i += 1;
+    }
+    true
+}
+
+#[test]
+fn gcm_length_limits_match_the_original_96_bit_nonce_profile() {
+    let exact = valid_lengths(u64::MAX / 8, 68719476704);
+    let aad_over = valid_lengths(u64::MAX / 8 + 1, 0);
+    let data_over = valid_lengths(0, 68719476705);
+    assert exact && !aad_over && !data_over;
+}
+
+#[test]
+fn rfc8998_appendix_a1_matches_the_iroha_rust_vector() {
+    let key = [1u8, 35, 69, 103, 137, 171, 205, 239, 254, 220, 186, 152, 118, 84, 50, 16];
+    let nonce = [0u8, 0, 18, 52, 86, 120, 0, 0, 0, 0, 171, 205];
+    let aad = [
+        254u8,
+        237,
+        250,
+        206,
+        222,
+        173,
+        190,
+        239,
+        254,
+        237,
+        250,
+        206,
+        222,
+        173,
+        190,
+        239,
+        171,
+        173,
+        218,
+        210,
+    ];
+    let mut data = [
+        170u8,
+        170,
+        170,
+        170,
+        170,
+        170,
+        170,
+        170,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        187,
+        204,
+        204,
+        204,
+        204,
+        204,
+        204,
+        204,
+        204,
+        221,
+        221,
+        221,
+        221,
+        221,
+        221,
+        221,
+        221,
+        238,
+        238,
+        238,
+        238,
+        238,
+        238,
+        238,
+        238,
+        255,
+        255,
+        255,
+        255,
+        255,
+        255,
+        255,
+        255,
+        238,
+        238,
+        238,
+        238,
+        238,
+        238,
+        238,
+        238,
+        170,
+        170,
+        170,
+        170,
+        170,
+        170,
+        170,
+        170,
+    ];
+    let expected = [
+        23u8,
+        243,
+        153,
+        240,
+        140,
+        103,
+        213,
+        238,
+        25,
+        208,
+        220,
+        153,
+        105,
+        196,
+        187,
+        125,
+        95,
+        212,
+        111,
+        211,
+        117,
+        100,
+        137,
+        6,
+        145,
+        87,
+        178,
+        130,
+        187,
+        32,
+        7,
+        53,
+        216,
+        39,
+        16,
+        202,
+        92,
+        34,
+        240,
+        204,
+        250,
+        124,
+        191,
+        147,
+        212,
+        150,
+        172,
+        21,
+        165,
+        104,
+        52,
+        203,
+        207,
+        152,
+        195,
+        151,
+        180,
+        2,
+        74,
+        38,
+        145,
+        35,
+        59,
+        141,
+    ];
+    let expected_tag = [
+        131u8,
+        222,
+        53,
+        65,
+        228,
+        194,
+        181,
+        129,
+        119,
+        224,
+        101,
+        169,
+        191,
+        123,
+        98,
+        236,
+    ];
+    let cipher = match start(&key, &nonce, aad.len(), data.len()) {
+        Some(c) => c,
+        None => {
+            assert false;
+            return;
+        }
+    };
+    let mac = tag(&cipher, &aad, 0, &data, 0, false);
+    assert mac == Some(expected_tag);
+    let sealed = apply_keystream(&cipher, &mut data, 0);
+    assert sealed && data == expected;
+    let opened = tag(&cipher, &aad, 0, &data, 0, true);
+    assert opened == Some(expected_tag);
+    let fails = apply_keystream(&cipher, &mut data, 1);
+    assert !fails && data == expected;
+}
+
+pub fn verify_tag(expected: &[u8; 16], wire: &[u8], start: usize) -> bool {
+    if start > wire.len() || 16 > wire.len() - start {
+        return false;
+    }
+    let mut diff = 0u8;
+    let mut i: usize = 0;
+    while i < 16
+        decreases 16 - i
+    {
+        diff |= expected[i] ^ wire[start + i];
+        i += 1;
+    }
+    diff == 0
+}
+
+#[test]
+fn gcm_authentication_requires_the_complete_transmitted_tag() {
+    let tag = [0x9fu8; 16];
+    let mut candidate = [0x9fu8; 17];
+    let equal = verify_tag(&tag, &candidate, 1);
+    let short = verify_tag(&tag, &candidate, 2);
+    candidate[16] ^= 1;
+    let wrong = verify_tag(&tag, &candidate, 1);
+    assert equal && !short && !wrong;
+}

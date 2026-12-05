@@ -14,6 +14,8 @@ The SM4-CCM implementation uses the independent [SM4 block cipher](https://githu
 
 The `sm4_ccm` module implements Iroha's SM4-CCM counter and authentication operation over caller-owned buffers. Its invocation binds the nonce, tag width and both message lengths. `tag` can authenticate ciphertext without releasing plaintext. `verify_tag` checks all selected tag bytes before the IVM applies the counter stream. Its test uses Iroha's RFC 8998 Appendix A.2 vector.
 
+The `sm4_gcm` module implements RFC 8998 SM4-GCM with a 12-byte nonce and a 16-byte tag. It composes the independent Kamotsu SM4, GHASH and CTR libraries. The implementation checks the original counter and bit-length bounds and hashes the two independently padded fields and their lengths. The RFC 8998 Appendix A.1 test covers the ciphertext and full tag.
+
 ## Use with Kamotsu
 
 This [Makoto](https://github.com/soramitsu/makoto) source library uses the package name `iroha_crypto`. With a matching Kamotsu toolchain on your path, run these commands from a directory for sibling checkouts.
