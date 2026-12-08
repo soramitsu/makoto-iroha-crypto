@@ -1,0 +1,20 @@
+-- @goal bn254_poseidon::multiply_add#s0.overflow.1 sha256:7ea3dd26d8abf0fa047203828f32c9068b84f4f36b4dd34244453866ff3318f1
+intro x y limb carry hx hy hl hc hxy hab
+have h0 := Int.mul_nonneg hx.1 hy.1
+have hleft := Int.mul_le_mul_of_nonneg_right hxy.1 hy.1
+have htop := Int.mul_le_mul_of_nonneg_left hxy.2 (show (0 : Int) ≤ 4294967295 by decide)
+omega
+
+-- @goal bn254_poseidon::multiply_add#s1.overflow.1 sha256:c8d8a177201b7582dcc5f3b5b175ee2ab5ce1825a3fab35b7fd70d16df197b3a
+intro x y limb carry t0 hx hy hl hc hxy hab h7 h8
+have h0 := Int.mul_nonneg hx.1 hy.1
+have hleft := Int.mul_le_mul_of_nonneg_right hxy.1 hy.1
+have htop := Int.mul_le_mul_of_nonneg_left hxy.2 (show (0 : Int) ≤ 4294967295 by decide)
+omega
+
+-- @goal bn254_poseidon::multiply_add#s2.overflow.1 sha256:a5cb92d9e07dc6cd5a5b283aa0e45ba6f00dc88519acb3b58ba8a74b84ba7fce
+intro x y limb carry t0 t1 hx hy hl hc hxy hab h7 h8 h9 h10
+have h0 := Int.mul_nonneg hx.1 hy.1
+have hleft := Int.mul_le_mul_of_nonneg_right hxy.1 hy.1
+have htop := Int.mul_le_mul_of_nonneg_left hxy.2 (show (0 : Int) ≤ 4294967295 by decide)
+omega

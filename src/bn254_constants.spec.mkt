@@ -1,0 +1,3 @@
+/// Montgomery limbs of the selected original width-three BN254 Poseidon bank.
+pub fn limbs(index: usize) -> [u64; 8]
+    requires index < 204;

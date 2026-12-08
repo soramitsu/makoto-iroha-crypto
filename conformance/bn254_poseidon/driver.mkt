@@ -1,0 +1,27 @@
+fn byte() -> u8 uses io {
+    match read_byte() { Some(v) => v, None => { assert false; return 0; } }
+}
+
+fn main() -> u8 uses io {
+    let mut inputs = [0u8; 1024];
+    let mut count: usize = 0;
+    while count < 15 decreases 15 - count {
+        let lo = byte();
+        let hi = byte();
+        let n = lo as usize + (hi as usize) * 256;
+        if n > inputs.len() { return 2; }
+        let mut i: usize = 0;
+        while i < n decreases n - i { inputs[i] = byte(); i += 1; }
+        let mut expected = [0u8; 32];
+        i = 0;
+        while i < 32 decreases 32 - i { expected[i] = byte(); i += 1; }
+        let actual = bn254_poseidon::hash_bytes(&inputs, n);
+        if actual != Some(expected) { print_uint(n as u64); println(); return 1; }
+        count += 1;
+    }
+    let extra = read_byte();
+    if extra != None { return 2; }
+    print_uint(count as u64);
+    println();
+    0
+}

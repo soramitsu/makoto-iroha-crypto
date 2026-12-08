@@ -1,0 +1,6 @@
+/// Iroha variable-length BN254 Poseidon byte hash. Pack little-endian u64
+/// words with a byte delimiter, append the rate-two field padding and emit
+/// state coordinate zero as canonical little-endian field bytes. H.2 uses
+/// width three, eight full and 57 partial x^5 rounds. The caller applies
+/// the Iroha Hash low-bit marker only for Hash::prehashed consumers.
+pub fn hash_bytes(data: &[u8], used: usize) -> Option<[u8; 32]>;

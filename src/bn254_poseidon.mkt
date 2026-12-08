@@ -1,0 +1,245 @@
+// Checked radix-2^32 arithmetic on public BN254 transcript inputs.
+type Words = [u64; 8];
+const MASK: u64 = 0xffffffff;
+const BASE: u64 = 0x100000000;
+const ZERO: Words = [0u64; 8];
+const UNIT: Words = [1u64, 0, 0, 0, 0, 0, 0, 0];
+const MODULUS: Words = [
+    0xf0000001,
+    0x43e1f593,
+    0x79b97091,
+    0x2833e848,
+    0x8181585d,
+    0xb85045b6,
+    0xe131a029,
+    0x30644e72,
+];
+const ONE: Words = [
+    0x4ffffffb,
+    0xac96341c,
+    0x9f60cd29,
+    0x36fc7695,
+    0x7879462e,
+    0x666ea36f,
+    0x9a07df2f,
+    0x0e0a77c1,
+];
+const R2: Words = [
+    0xae216da7,
+    0x1bb8e645,
+    0xe35c59e3,
+    0x53fe3ab1,
+    0x53bb8085,
+    0x8c49833d,
+    0x7f4e44a5,
+    0x0216d0b1,
+];
+const REDUCTION: u64 = 0xefffffff;
+
+fn ge(a: Words, b: Words) -> bool {
+    let mut i: usize = 8;
+    while i > 0
+        decreases i
+    {
+        i -= 1;
+        if a[i] != b[i] {
+            return a[i] > b[i];
+        }
+    }
+    true
+}
+
+fn diff(a: Words, b: Words) -> Words {
+    let mut out = ZERO;
+    let mut borrow = 0u64;
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let v = BASE + a[i] - b[i] - borrow;
+        out[i] = v & MASK;
+        borrow = 1 - (v >> 32);
+        i += 1;
+    }
+    out
+}
+
+fn plus(a: Words, b: Words) -> Words {
+    let mut out = ZERO;
+    let mut carry = 0u64;
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let v = a[i] + b[i] + carry;
+        out[i] = v & MASK;
+        carry = v >> 32;
+        i += 1;
+    }
+    if carry != 0 || ge(out, MODULUS) { diff(out, MODULUS) } else { out }
+}
+
+fn multiply_add(x: u64, y: u64, limb: u64, carry: u64) -> u64
+    requires x <= 4294967295 && y <= 4294967295
+    requires limb <= 4294967295 && carry <= 4294967295
+{
+    x * y + limb + carry
+}
+
+// Schoolbook multiplication and Montgomery reduction in base 2^32.
+// Each multiply-add fits in a u64: (B-1)^2 + 2(B-1) = B^2-1.
+fn multiply(a: Words, b: Words) -> Words {
+    let mut t = [0u64; 17];
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let mut carry = 0u64;
+        let mut j: usize = 0;
+        while j < 8
+            decreases 8 - j
+        {
+            let v = multiply_add(a[i], b[j], t[i + j], carry);
+            t[i + j] = v & MASK;
+            carry = v >> 32;
+            j += 1;
+        }
+        t[i + 8] = carry;
+        i += 1;
+    }
+    i = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let q = (t[i] * REDUCTION) & MASK;
+        let mut carry = 0u64;
+        let mut j: usize = 0;
+        while j < 8
+            decreases 8 - j
+        {
+            let v = multiply_add(q, MODULUS[j], t[i + j], carry);
+            t[i + j] = v & MASK;
+            carry = v >> 32;
+            j += 1;
+        }
+        let mut k = i + 8;
+        while carry != 0 && k < 17
+            decreases 17 - k
+        {
+            let v = t[k] + carry;
+            t[k] = v & MASK;
+            carry = v >> 32;
+            k += 1;
+        }
+        i += 1;
+    }
+    let mut out = ZERO;
+    i = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        out[i] = t[8 + i];
+        i += 1;
+    }
+    if t[16] != 0 || ge(out, MODULUS) { diff(out, MODULUS) } else { out }
+}
+
+fn fifth(x: Words) -> Words {
+    let square = multiply(x, x);
+    multiply(multiply(square, square), x)
+}
+
+fn mix(row: usize, a: Words, b: Words, c: Words) -> Words {
+    let column = 195 + row * 3;
+    plus(
+        plus(
+            multiply(bn254_constants::limbs(column), a),
+            multiply(bn254_constants::limbs(column + 1), b),
+        ),
+        multiply(bn254_constants::limbs(column + 2), c),
+    )
+}
+
+fn permute(a: &mut Words, b: &mut Words, c: &mut Words) {
+    let mut round: usize = 0;
+    while round < 65
+        decreases 65 - round
+    {
+        let x = fifth(plus(a, bn254_constants::limbs(round * 3)));
+        let mut y = plus(b, bn254_constants::limbs(round * 3 + 1));
+        let mut z = plus(c, bn254_constants::limbs(round * 3 + 2));
+        if round < 4 || round >= 61 {
+            y = fifth(y);
+            z = fifth(z);
+        }
+        a = mix(0, x, y, z);
+        b = mix(1, x, y, z);
+        c = mix(2, x, y, z);
+        round += 1;
+    }
+}
+
+fn absorb(a: &mut Words, b: &mut Words, c: &mut Words, second: bool, word: u64) {
+    let digits = [word & MASK, word >> 32, 0, 0, 0, 0, 0, 0];
+    let field = multiply(digits, R2);
+    if second {
+        b = plus(b, field);
+        permute(&mut a, &mut b, &mut c);
+    } else {
+        a = plus(a, field);
+    }
+}
+
+pub fn hash_bytes(data: &[u8], used: usize) -> Option<[u8; 32]> {
+    if used > data.len() {
+        return None;
+    }
+    let mut a = ZERO;
+    let mut b = ZERO;
+    let mut c = ZERO;
+    let mut word = 0u64;
+    let mut filled = 0u32;
+    let mut second = false;
+    let mut i: usize = 0;
+    while i < used
+        decreases used - i
+    {
+        word |= (data[i] as u64) << (8 * filled);
+        filled += 1;
+        if filled == 8 {
+            absorb(&mut a, &mut b, &mut c, second, word);
+            second = !second;
+            filled = 0;
+            word = 0;
+        }
+        i += 1;
+    }
+    word |= 1u64 << (8 * filled);
+    absorb(&mut a, &mut b, &mut c, second, word);
+    if second {
+        a = plus(a, ONE);
+    } else {
+        b = plus(b, ONE);
+    }
+    permute(&mut a, &mut b, &mut c);
+    let value = multiply(a, UNIT);
+    let mut bytes = [0u8; 32];
+    i = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        bytes[i] = ((value[i / 4] >> ((i % 4 * 8) as u32)) & 255) as u8;
+        i += 1;
+    }
+    Some(bytes)
+}
+
+#[test]
+fn field_unit_and_noncanonical_extent() {
+    let data = b"abc";
+    let unit = multiply(ONE, ONE);
+    let canonical = multiply(ONE, UNIT);
+    assert unit == ONE && canonical == UNIT;
+    let invalid = hash_bytes(&data, 4);
+    assert invalid == None;
+}
