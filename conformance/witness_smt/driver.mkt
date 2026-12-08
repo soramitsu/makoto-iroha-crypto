@@ -1,0 +1,56 @@
+fn byte() -> u8 uses io {
+    match read_byte() { Some(v) => v, None => { assert false; return 0; } }
+}
+fn word() -> usize uses io {
+    let low=byte();
+    let high=byte();
+    (low as usize) | ((high as usize) << 8)
+}
+fn fill(bytes: &mut [u8], offset: usize, count: usize) uses io {
+    assert offset <= bytes.len() && count <= bytes.len()-offset;
+    let mut i:usize=0;
+    while i<count decreases count-i { let next=byte();bytes[offset+i]=next;i+=1; }
+}
+fn pairs(arena:&mut [u8], at:usize, rows:&mut [usize], count:usize) -> usize uses io {
+    let mut end=at;
+    let mut i:usize=0;
+    while i<count decreases count-i {
+        let k=word();let v=word();
+        assert end<=arena.len() && k<=arena.len()-end;
+        fill(&mut arena,end,k);
+        let value=end+k;
+        assert v<=arena.len()-value;
+        fill(&mut arena,value,v);
+        let ok=witness_smt::row(&mut rows,i,witness_smt::Pair{key:end,key_len:k,value:value,value_len:v});
+        assert ok;
+        end=value+v;i+=1;
+    }
+    end
+}
+fn run(mode:u8,arena:&mut [u8],scratch:&mut [u8])->bool uses io {
+    let nr=byte() as usize;let nw=byte() as usize;
+    let mut r=[0usize;256];let mut w=[0usize;256];
+    let end=pairs(&mut arena,0,&mut r,nr);
+    let total=pairs(&mut arena,end,&mut w,nw);
+    if mode==3 {w[0]=arena.len();w[1]=1;}
+    let mut parent=[0u8;32];let mut post=[0u8;32];let mut ordinary=[0u8;32];
+    fill(&mut parent,0,32);fill(&mut post,0,32);fill(&mut ordinary,0,32);
+    let observed=witness_smt::roots(&arena,&r,nr,&w,nw,&mut scratch);
+    match observed {
+        Some(v)=>mode==1 && v.parent==parent && v.post==post && v.writes==ordinary,
+        None=>mode==2 || mode==3,
+    }
+}
+fn main()->u8 uses io {
+    let mut i:usize=0;
+    while i<240 decreases 240-i {
+        let mode=byte();
+        if mode==0 {print_uint(i as u64);println();return 0;}
+        let mut success=false;
+        if mode==2 { success=run(mode,&mut scratch_bytes(8192),&mut scratch_bytes(1)); }
+        else { success=run(mode,&mut scratch_bytes(8192),&mut scratch_bytes(4096)); }
+        if !success {print_uint(i as u64);println();return 1;}
+        i+=1;
+    }
+    2
+}

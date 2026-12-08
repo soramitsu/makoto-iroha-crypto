@@ -1,0 +1,311 @@
+pub fn row(entries: &mut [usize], index: usize, pair: Pair) -> bool {
+    if index >= entries.len() / 4 {
+        return false;
+    }
+    let at = index * 4;
+    entries[at] = pair.key;
+    entries[at + 1] = pair.key_len;
+    entries[at + 2] = pair.value;
+    entries[at + 3] = pair.value_len;
+    true
+}
+
+fn entry(entries: &[usize], index: usize) -> Pair
+    requires index < entries.len() / 4
+{
+    let at = index * 4;
+    Pair {
+        key: entries[at],
+        key_len: entries[at + 1],
+        value: entries[at + 2],
+        value_len: entries[at + 3],
+    }
+}
+
+fn get(nodes: &[u8], index: usize) -> Node
+    requires index < nodes.len() / 64
+{
+    let mut n = Node { path: [0u8; 32], digest: [0u8; 32] };
+    let at = index * 64;
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        n.path[i] = nodes[at + i];
+        n.digest[i] = nodes[at + 32 + i];
+        i += 1;
+    }
+    n
+}
+
+fn set(nodes: &mut [u8], index: usize, node: Node)
+    requires index < nodes.len() / 64
+{
+    let at = index * 64;
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        nodes[at + i] = node.path[i];
+        nodes[at + 32 + i] = node.digest[i];
+        i += 1;
+    }
+}
+
+fn combined(tag: u8, left: [u8; 32], right: [u8; 32]) -> [u8; 32] {
+    let mut bytes = [0u8; 65];
+    bytes[0] = tag;
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        bytes[i + 1] = left[i];
+        bytes[i + 33] = right[i];
+        i += 1;
+    }
+    iroha_hash::hash_bytes(&bytes)
+}
+
+fn checked(p: Pair, size: usize) -> bool {
+    p.key <= size && p.key_len <= size - p.key && p.value <= size && p.value_len <= size - p.value
+}
+
+fn same_key(arena: &[u8], a: Pair, b: Pair) -> bool {
+    if a.key_len != b.key_len || !checked(a, arena.len()) || !checked(b, arena.len()) {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.key_len
+        decreases a.key_len - i
+    {
+        if arena[a.key + i] != arena[b.key + i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn written(arena: &[u8], p: Pair, writes: &[usize], count: usize) -> bool {
+    let mut j: usize = 0;
+    while j < count && j < writes.len() / 4
+        decreases count - j
+    {
+        if same_key(&arena, p, entry(&writes, j)) {
+            return true;
+        }
+        j += 1;
+    }
+    false
+}
+
+// Reverse bits once per byte so lexical array order is sparse-tree traversal order.
+fn path_key(hash: [u8; 32]) -> [u8; 32] {
+    let mut path = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        let x = hash[i];
+        let pairs = ((x & 0x55) << 1) | ((x >> 1) & 0x55);
+        let nibbles = ((pairs & 0x33) << 2) | ((pairs >> 2) & 0x33);
+        path[i] = ((nibbles & 0x0f) << 4) | (nibbles >> 4);
+        i += 1;
+    }
+    path
+}
+
+fn less(a: [u8; 32], b: [u8; 32]) -> bool {
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        if a[i] != b[i] {
+            return a[i] < b[i];
+        }
+        i += 1;
+    }
+    false
+}
+
+fn put(nodes: &mut [u8], count: usize, path: [u8; 32], digest: [u8; 32]) -> Option<usize> {
+    if count > (nodes.len() / 64) {
+        return None;
+    }
+    let mut lo: usize = 0;
+    let mut hi = count;
+    while lo < hi
+        invariant lo <= hi && hi <= count
+        decreases hi - lo
+    {
+        let mid = lo + (hi - lo) / 2;
+        if less(get(&nodes, mid).path, path) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo < count && get(&nodes, lo).path == path {
+        set(&mut nodes, lo, Node { path: path, digest: digest });
+        return Some(count);
+    }
+    if count == (nodes.len() / 64) {
+        return None;
+    }
+    let mut i = count;
+    while i > lo
+        decreases i - lo
+    {
+        let prior = get(&nodes, i - 1);
+        set(&mut nodes, i, prior);
+        i -= 1;
+    }
+    set(&mut nodes, lo, Node { path: path, digest: digest });
+    Some(count + 1)
+}
+
+fn fold(nodes: &mut [u8], count: usize, empty: [u8; 32]) -> [u8; 32] {
+    if count == 0 || count > (nodes.len() / 64) {
+        return empty;
+    }
+    let mut n = count;
+    let mut depth: usize = 256;
+    while depth > 0
+        decreases depth
+    {
+        depth -= 1;
+        let byte = depth / 8;
+        let bit = 1u8 << ((7 - depth % 8) as u32);
+        let mut i: usize = 0;
+        let mut out: usize = 0;
+        while i < n && i < (nodes.len() / 64)
+            decreases n - i
+        {
+            let mut node = get(&nodes, i);
+            let right = (node.path[byte] & bit) != 0;
+            node.path[byte] &= !bit;
+            i += 1;
+            if right {
+                node.digest = combined(1, empty, node.digest);
+            } else {
+                let mut sibling = empty;
+                if i < n && i < (nodes.len() / 64) {
+                    let mut candidate = get(&nodes, i);
+                    candidate.path[byte] &= !bit;
+                    if candidate.path == node.path {
+                        sibling = candidate.digest;
+                        i += 1;
+                    }
+                }
+                node.digest = combined(1, node.digest, sibling);
+            }
+            set(&mut nodes, out, node);
+            out += 1;
+        }
+        n = out;
+    }
+    get(&nodes, 0).digest
+}
+
+fn project(
+    arena: &[u8],
+    rows: &[usize],
+    count: usize,
+    filter: &[usize],
+    filter_count: usize,
+    nodes: &mut [u8],
+    empty: [u8; 32],
+) -> Option<[u8; 32]> {
+    let mut used: usize = 0;
+    let mut i: usize = 0;
+    while i < count && i < rows.len() / 4
+        decreases count - i
+    {
+        let p = entry(&rows, i);
+        if !checked(p, arena.len()) {
+            return None;
+        }
+        if filter_count == 0 || written(&arena, p, &filter, filter_count) {
+            let key = match iroha_hash::hash_range(&arena, p.key, p.key_len) {
+                Some(v) => v,
+                None => {
+                    return None;
+                }
+            };
+            let value = match iroha_hash::hash_range(&arena, p.value, p.value_len) {
+                Some(v) => v,
+                None => {
+                    return None;
+                }
+            };
+            let inserted = put(&mut nodes, used, path_key(key), combined(0, key, value));
+            used = match inserted {
+                Some(v) => v,
+                None => {
+                    return None;
+                }
+            };
+        }
+        i += 1;
+    }
+    let root = fold(&mut nodes, used, empty);
+    Some(root)
+}
+
+pub fn roots(
+    arena: &[u8],
+    reads: &[usize],
+    read_count: usize,
+    writes: &[usize],
+    write_count: usize,
+    scratch: &mut [u8],
+) -> Option<Roots> {
+    if read_count > reads.len() / 4 || write_count > writes.len() / 4 {
+        return None;
+    }
+    let absent = b"";
+    let empty = iroha_hash::hash_bytes(&absent);
+    let read_root = project(&arena, &reads, read_count, &writes, write_count, &mut scratch, empty);
+    let parent = match read_root {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    if write_count == 0 {
+        return Some(Roots { parent: parent, post: parent, writes: empty });
+    }
+    let post = project(&arena, &writes, write_count, &reads, 0, &mut scratch, empty);
+    match post {
+        Some(v) => Some(Roots { parent: parent, post: v, writes: v }),
+        None => None,
+    }
+}
+
+#[test]
+fn empty_tree_and_invalid_pair_ranges() {
+    let arena = b"x";
+    let mut r = [0usize; 4];
+    let mut w = [0usize; 4];
+    let mut scratch = [0u8; 64];
+    let expected = iroha_hash::hash_prefix(&arena, 0);
+    let empty = roots(&arena, &r, 0, &w, 0, &mut scratch);
+    match empty {
+        Some(e) => {
+            assert e.parent == expected && e.writes == expected && e.post == expected;
+        },
+        None => {
+            assert false;
+        }
+    }
+    let malformed = Pair { key: 1, key_len: 2, value: 0, value_len: 1 };
+    let installed = row(&mut w, 0, malformed);
+    assert installed;
+    let refused = roots(&arena, &r, 0, &w, 1, &mut scratch);
+    match refused {
+        Some(e) => {
+            assert false;
+        },
+        None => {}
+    }
+}

@@ -1,0 +1,41 @@
+/// One raw witness key/value pair in the caller's byte arena.
+#[derive(Copy)]
+pub struct Pair {
+    pub key: usize,
+    pub key_len: usize,
+    pub value: usize,
+    pub value_len: usize,
+}
+
+/// Caller-owned sparse-tree workspace.
+#[derive(Copy)]
+struct Node {
+    path: [u8; 32],
+    digest: [u8; 32],
+}
+
+#[derive(Copy)]
+pub struct Roots {
+    pub parent: [u8; 32],
+    pub post: [u8; 32],
+    pub writes: [u8; 32],
+}
+
+/// Four native-size offsets per observation. Install a row within the caller's table.
+pub fn row(entries: &mut [usize], index: usize, pair: Pair) -> bool;
+
+/// Compute the three ExecutionCommitment witness roots from original KV observations.
+/// Paths take the low bit of each key-hash byte first. Absent children at all
+/// depths use the marked Blake2b digest of the empty string. Repeated keys keep
+/// the last observation in each set. With writes, the parent uses only reads
+/// whose raw keys were written. Without writes, the parent and post bind all reads.
+/// Scratch uses 64 bytes per distinct path in the larger selected projection.
+/// Malformed ranges or insufficient scratch return None.
+pub fn roots(
+    arena: &[u8],
+    reads: &[usize],
+    read_count: usize,
+    writes: &[usize],
+    write_count: usize,
+    scratch: &mut [u8],
+) -> Option<Roots>;
