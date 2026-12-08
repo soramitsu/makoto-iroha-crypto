@@ -164,7 +164,15 @@ fn put(nodes: &mut [u8], count: usize, path: [u8; 32], digest: [u8; 32]) -> Opti
     Some(count + 1)
 }
 
-fn fold(nodes: &mut [u8], count: usize, empty: [u8; 32]) -> [u8; 32] {
+fn fold(
+    nodes: &mut [u8],
+    count: usize,
+    empty: [u8; 32],
+    target: [u8; 32],
+    siblings: &mut [u8],
+) -> [u8; 32] {
+    let capture = siblings.len() >= 8192;
+    let mut target_path = target;
     if count == 0 || count > (nodes.len() / 64) {
         return empty;
     }
@@ -176,6 +184,8 @@ fn fold(nodes: &mut [u8], count: usize, empty: [u8; 32]) -> [u8; 32] {
         depth -= 1;
         let byte = depth / 8;
         let bit = 1u8 << ((7 - depth % 8) as u32);
+        let target_right = target_path[byte] & bit != 0;
+        target_path[byte] &= !bit;
         let mut i: usize = 0;
         let mut out: usize = 0;
         while i < n && i < (nodes.len() / 64)
@@ -185,20 +195,33 @@ fn fold(nodes: &mut [u8], count: usize, empty: [u8; 32]) -> [u8; 32] {
             let right = (node.path[byte] & bit) != 0;
             node.path[byte] &= !bit;
             i += 1;
+            let mut left = empty;
+            let mut right_hash = empty;
             if right {
-                node.digest = combined(1, empty, node.digest);
+                right_hash = node.digest;
             } else {
-                let mut sibling = empty;
+                left = node.digest;
                 if i < n && i < (nodes.len() / 64) {
                     let mut candidate = get(&nodes, i);
                     candidate.path[byte] &= !bit;
                     if candidate.path == node.path {
-                        sibling = candidate.digest;
+                        right_hash = candidate.digest;
                         i += 1;
                     }
                 }
-                node.digest = combined(1, node.digest, sibling);
             }
+            if capture && node.path == target_path {
+                let sibling = if target_right { left } else { right_hash };
+                let offset = (255 - depth) * 32;
+                let mut j: usize = 0;
+                while j < 32
+                    decreases 32 - j
+                {
+                    siblings[offset + j] = sibling[j];
+                    j += 1;
+                }
+            }
+            node.digest = combined(1, left, right_hash);
             set(&mut nodes, out, node);
             out += 1;
         }
@@ -207,15 +230,15 @@ fn fold(nodes: &mut [u8], count: usize, empty: [u8; 32]) -> [u8; 32] {
     get(&nodes, 0).digest
 }
 
-fn project(
+fn leaves(
     arena: &[u8],
     rows: &[usize],
     count: usize,
     filter: &[usize],
     filter_count: usize,
     nodes: &mut [u8],
-    empty: [u8; 32],
-) -> Option<[u8; 32]> {
+    check_collisions: bool,
+) -> Option<usize> {
     let mut used: usize = 0;
     let mut i: usize = 0;
     while i < count && i < rows.len() / 4
@@ -239,6 +262,21 @@ fn project(
                 }
             };
             let inserted = put(&mut nodes, used, path_key(key), combined(0, key, value));
+            if check_collisions && inserted == Some(used) {
+                // The sorted workspace found an earlier identical digest. Repeated
+                // original keys may overwrite; distinct original keys must not.
+                let mut j: usize = 0;
+                while j < i
+                    decreases i - j
+                {
+                    let prior = entry(&rows, j);
+                    if !same_key(&arena, prior, p)
+                        && iroha_hash::hash_range(&arena, prior.key, prior.key_len) == Some(key) {
+                        return None;
+                    }
+                    j += 1;
+                }
+            }
             used = match inserted {
                 Some(v) => v,
                 None => {
@@ -248,8 +286,71 @@ fn project(
         }
         i += 1;
     }
-    let root = fold(&mut nodes, used, empty);
-    Some(root)
+    Some(used)
+}
+
+fn project(
+    arena: &[u8],
+    rows: &[usize],
+    count: usize,
+    filter: &[usize],
+    filter_count: usize,
+    nodes: &mut [u8],
+    empty: [u8; 32],
+) -> Option<[u8; 32]> {
+    let built = leaves(&arena, &rows, count, &filter, filter_count, &mut nodes, false);
+    let n = match built {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let mut unused = [0u8; 0];
+    let digest = fold(&mut nodes, n, empty, [0u8; 32], &mut unused);
+    Some(digest)
+}
+
+pub fn inclusion(
+    arena: &[u8],
+    writes: &[usize],
+    count: usize,
+    target: usize,
+    nodes: &mut [u8],
+    siblings: &mut [u8],
+) -> Option<[u8; 32]> {
+    if target >= count || count > writes.len() / 4 || siblings.len() < 8192 {
+        return None;
+    }
+    let selected = entry(&writes, target);
+    if !checked(selected, arena.len()) {
+        return None;
+    }
+    let mut i: usize = 0;
+    while i < count
+        decreases count - i
+    {
+        if i != target && same_key(&arena, selected, entry(&writes, i)) {
+            return None;
+        }
+        i += 1;
+    }
+    let key = match iroha_hash::hash_range(&arena, selected.key, selected.key_len) {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let built = leaves(&arena, &writes, count, &writes, 0, &mut nodes, true);
+    let n = match built {
+        Some(v) => v,
+        None => {
+            return None;
+        }
+    };
+    let absent = b"";
+    let empty = iroha_hash::hash_bytes(&absent);
+    let digest = fold(&mut nodes, n, empty, path_key(key), &mut siblings);
+    Some(digest)
 }
 
 pub fn roots(

@@ -39,3 +39,16 @@ pub fn roots(
     write_count: usize,
     scratch: &mut [u8],
 ) -> Option<Roots>;
+
+/// Derive the last-write-wins root and all 256 bottom-up sibling hashes for
+/// the raw key of the selected write. Its key must occur exactly once, as
+/// required for the native lane record. Distinct keys sharing a hash are
+/// refused. A successful proof initializes 8192 bytes of sibling storage.
+pub fn inclusion(
+    arena: &[u8],
+    writes: &[usize],
+    count: usize,
+    target: usize,
+    nodes: &mut [u8],
+    siblings: &mut [u8],
+) -> Option<[u8; 32]>;

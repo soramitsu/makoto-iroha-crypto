@@ -1,0 +1,64 @@
+fn byte() -> u8 uses io {
+    match read_byte() { Some(v) => v, None => { assert false; return 0; } }
+}
+
+fn number() -> usize uses io {
+    let low = byte();
+    let high = byte();
+    low as usize + 256 * high as usize
+}
+
+fn check(mode: u8, arena: &mut [u8], siblings: &mut [u8]) -> bool uses io {
+    let count = byte() as usize;
+    let target = byte() as usize;
+    let mut entries = [0usize; 256];
+    let mut at: usize = 0;
+    let mut i: usize = 0;
+    while i < count decreases count - i {
+        let key = number();
+        let val = number();
+        let start = at;
+        if key + val > arena.len() - at { return false; }
+        let end = at + key + val;
+        while at < end decreases end - at {
+            arena[at] = byte();
+            at += 1;
+        }
+        let placed = witness_smt::row(&mut entries, i, witness_smt::Pair {
+            key: start, key_len: key, value: start + key, value_len: val,
+        });
+        if !placed { return false; }
+        i += 1;
+    }
+    let mut nodes = [0u8; 4096];
+    let root = witness_smt::inclusion(&arena, &entries, count, target, &mut nodes, &mut siblings);
+    if mode != 1 { return root == None; }
+    let mut expected = [0u8; 32];
+    i = 0;
+    while i < 32 decreases 32 - i { expected[i] = byte(); i += 1; }
+    if root != Some(expected) || siblings.len() != 8192 { return false; }
+    i = 0;
+    while i < siblings.len() decreases siblings.len() - i {
+        let value = byte();
+        if siblings[i] != value { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn main() -> u8 uses io {
+    let mut i: usize = 0;
+    while i < 64 decreases 64 - i {
+        let mode = byte();
+        if mode == 0 { print_uint(i as u64); println(); return 0; }
+        let mut ok = false;
+        if mode == 3 {
+            ok = check(mode, &mut scratch_bytes(16384), &mut scratch_bytes(8191));
+        } else {
+            ok = check(mode, &mut scratch_bytes(16384), &mut scratch_bytes(8192));
+        }
+        if !ok { print_uint(i as u64); println(); return 1; }
+        i += 1;
+    }
+    2
+}
