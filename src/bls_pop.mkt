@@ -3,6 +3,7 @@ pub fn verify(key: &[u8; 48], possession: &[u8; 96]) -> bool {
     let mut material = [0u8; 64];
     let mut i: usize = 0;
     while i < domain.len()
+        invariant i <= 16
         decreases domain.len() - i
     {
         material[i] = domain[i];

@@ -10,12 +10,20 @@ pub struct Cipher {
 }
 
 /// Reject data which would wrap the 32-bit counter or overflow a stored bit length.
-pub fn valid_lengths(aad: u64, data: u64) -> bool;
+pub fn valid_lengths(aad: u64, data: u64) -> bool
+    ensures result == (aad <= 2305843009213693951 && data <= 68719476704);
 
 /// Bind one key, nonce and two lengths for an independent message.
-pub fn start(key: &[u8; 16], nonce: &[u8; 12], aad_len: usize, size: usize) -> Option<Cipher>;
+#[contract_model("sha256:03d52a5bd07b71a70ad6c56e74e34f2c67ea2d480c94bde3ed83c5ff049005f9")]
+pub fn start(key: &[u8; 16], nonce: &[u8; 12], aad_len: usize, size: usize) -> Option<Cipher>
+    ensures match result {
+        Some(c) => c.aad_len == aad_len && c.size == size
+            && aad_len <= 2305843009213693951 && size <= 68719476704,
+        None => aad_len > 2305843009213693951 || size > 68719476704,
+    };
 
 /// Authenticate ciphertext, or derive and authenticate ciphertext from plaintext, without releasing it.
+#[contract_model("sha256:5d991a7f4fdbb3288dba08b96cd993668d61054bd61e277375d7849f9555d2c7")]
 pub fn tag(
     cipher: &Cipher,
     aad: &[u8],
@@ -23,10 +31,36 @@ pub fn tag(
     data: &[u8],
     data_start: usize,
     encrypted: bool,
-) -> Option<[u8; 16]>;
+) -> Option<[u8; 16]>
+    ensures match result {
+        Some(t) => aad_start + cipher.aad_len <= aad.len() && data_start + cipher.size <= data.len(),
+        None => true,
+    };
 
 /// Apply the stream in place to exactly the initialized payload. Verify the tag before releasing plaintext.
-pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool;
+#[contract_model("sha256:7fd720bbedfd55037d0107adf3f9d88b08207a319cdcaa185f16d465bd92c601")]
+pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool
+    ensures result ==> start + cipher.size <= bytes.len()
+    ensures !result ==> bytes == old(bytes);
 
 /// Compare a complete transmitted tag at the supplied offset before decryption.
-pub fn verify_tag(expected: &[u8; 16], wire: &[u8], start: usize) -> bool;
+pub fn verify_tag(expected: &[u8; 16], wire: &[u8], start: usize) -> bool
+    ensures result ==> start + 16 <= wire.len()
+    ensures result == (start as int + 16 <= wire.len()
+        && subtle::equal_bit(subtle::differences(expected, 0, wire, start as int, 16)) == 1);
+
+const SAMPLE: Cipher = Cipher {
+    keys: [0u32; 32], counter: [0u8; 16], hash_key: [0u8; 16], tag_mask: [0u8; 16],
+    aad_len: 0, size: 1,
+};
+example valid_lengths(2305843009213693951, 68719476704) == true;
+example valid_lengths(2305843009213693952, 0) != true;
+example start([0u8; 16], [0u8; 12], 0, 68719476705) == None;
+example start([0u8; 16], [0u8; 12], 0, 68719476704) != None;
+
+example tag(SAMPLE, [], 0, [], 0, true) == None;
+example tag(SAMPLE, [], 1, [0], 0, false) != Some([0u8; 16]);
+example verify_tag([0u8; 16], [0u8; 15], 0) == false;
+example verify_tag([0u8; 16], [0u8; 16], 1) != true;
+example apply_keystream(SAMPLE, [7] => [7], 1) == false;
+example apply_keystream(SAMPLE, [7] => [7], 2) != true;

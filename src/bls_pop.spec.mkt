@@ -1,2 +1,6 @@
 /// Authenticate Iroha's BLS-normal proof of possession for a compressed G1 key.
-pub fn verify(key: &[u8; 48], possession: &[u8; 96]) -> bool;
+pub fn verify(key: &[u8; 48], possession: &[u8; 96]) -> bool
+    ensures result ==> (key[0] & 192) == 128 && (possession[0] & 192) == 128;
+
+example verify([0u8; 48], [0u8; 96]) == false;
+example verify([192u8; 48], [0u8; 96]) != true;

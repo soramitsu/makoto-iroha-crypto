@@ -1,9 +1,35 @@
 /// Iroha Hash::new over the supplied bytes. The final digest byte carries the nonzero marker.
-pub fn hash_bytes(bytes: &[u8]) -> [u8; 32];
+#[contract_model("sha256:1e03ebf999bea6e7e38b436b050fbb6579c0b11196267e0ca32d81124f6e71d4")]
+pub fn hash_bytes(bytes: &[u8]) -> [u8; 32]
+    ensures result[31] % 2 == 1;
 
 /// Marked digest of the first used bytes.
+#[contract_model("sha256:baab24079ff6195e75a12d6857df8860d6c19298c258fe1eb7f748b09a265307")]
 pub fn hash_prefix(bytes: &[u8], used: usize) -> [u8; 32]
-    requires used <= bytes.len();
+    requires used <= bytes.len()
+    ensures result[31] % 2 == 1;
 
 /// Hash exactly length initialized bytes starting at offset, preserving the Iroha nonzero marker.
-pub fn hash_range(bytes: &[u8], offset: usize, length: usize) -> Option<[u8; 32]>;
+#[contract_model("sha256:2ba4f21fe958c9a05d5c9f86a6296921b923b7646f364ff42783d88b17710ead")]
+pub fn hash_range(bytes: &[u8], offset: usize, length: usize) -> Option<[u8; 32]>
+    ensures match result {
+        Some(digest) => offset + length <= bytes.len(),
+        None => offset + length > bytes.len(),
+    }
+    ensures match result { Some(digest) => digest[31] % 2 == 1, None => true };
+
+example hash_range(b"abc", 2, 2) == None;
+example hash_range(b"abc", 4, 0) != Some([0u8; 32]);
+
+// BLAKE2b-256 of "abc" ends in 0x19. Toggling bit zero makes
+// this a well-formed digest without the required Iroha marker.
+const ABC: [u8; 32] = [
+    0xbd, 0xdd, 0x81, 0x3c, 0x63, 0x42, 0x39, 0x72,
+    0x31, 0x71, 0xef, 0x3f, 0xee, 0x98, 0x57, 0x9b,
+    0x94, 0x96, 0x4e, 0x3b, 0xb1, 0xcb, 0x3e, 0x42,
+    0x72, 0x62, 0xc8, 0xc0, 0x68, 0xd5, 0x23, 0x19,
+];
+example hash_bytes(b"abc") == ABC;
+example hash_bytes(b"abc") != ABC.update(31, 0x18);
+example hash_prefix(b"abc!", 3) == ABC;
+example hash_prefix(b"abc!", 3) != ABC.update(31, 0x18);

@@ -27,6 +27,8 @@ pub fn start(
     let mut length = size;
     i = 0;
     while i < width
+        invariant i <= width && width == 15 - nonce_len
+        invariant length == unencoded(size, i as int)
         decreases width - i
     {
         b0[15 - i] = length as% u8;
@@ -54,7 +56,9 @@ fn counter(cipher: &Cipher, block: usize) -> [u8; 16] {
     sm4_block::encrypt(&cipher.keys, &input)
 }
 
-fn absorb(keys: &[u32; 32], state: &mut [u8; 16], pos: usize, value: u8) {
+fn absorb(keys: &[u32; 32], state: &mut [u8; 16], pos: usize, value: u8)
+    requires pos < 16
+{
     state[pos] ^= value;
     if pos == 15 {
         let next = sm4_block::encrypt(&keys, &state);
@@ -69,29 +73,35 @@ fn absorb(keys: &[u32; 32], state: &mut [u8; 16], pos: usize, value: u8) {
 }
 
 /// Prefix the authentication data with the length encoding from SP 800-38C A.2.2.
-fn aad_prefix(length: u64, prefix: &mut [u8; 10]) -> usize {
-    let width = if length < 0xff00 {
-        2usize
-    } else if length <= 0xffffffff {
-        4usize
-    } else {
-        8usize
-    };
-    let marker = if width == 2 { 0usize } else { 2usize };
-    if marker != 0 {
-        prefix[0] = 255;
-        prefix[1] = if width == 4 { 254u8 } else { 255u8 };
+fn aad_prefix(length: u64, prefix: &mut [u8; 10]) -> usize
+    ensures 2 <= result <= 10
+    ensures result == aad_width(length)
+    ensures prefix == aad_bytes(length, old(prefix))
+{
+    if length < 0xff00 {
+        prefix[0] = (length >> 8) as% u8;
+        prefix[1] = length as% u8;
+        return 2;
     }
-    let mut value = length;
-    let mut i: usize = 0;
-    while i < width
-        decreases width - i
-    {
-        prefix[marker + width - 1 - i] = value as% u8;
-        value = value >> 8;
-        i += 1;
+    prefix[0] = 255;
+    if length <= 0xffffffff {
+        prefix[1] = 254;
+        prefix[2] = (length >> 24) as% u8;
+        prefix[3] = (length >> 16) as% u8;
+        prefix[4] = (length >> 8) as% u8;
+        prefix[5] = length as% u8;
+        return 6;
     }
-    marker + width
+    prefix[1] = 255;
+    prefix[2] = (length >> 56) as% u8;
+    prefix[3] = (length >> 48) as% u8;
+    prefix[4] = (length >> 40) as% u8;
+    prefix[5] = (length >> 32) as% u8;
+    prefix[6] = (length >> 24) as% u8;
+    prefix[7] = (length >> 16) as% u8;
+    prefix[8] = (length >> 8) as% u8;
+    prefix[9] = length as% u8;
+    10
 }
 
 pub fn tag(
@@ -102,7 +112,8 @@ pub fn tag(
     data_start: usize,
     encrypted: bool,
 ) -> Option<[u8; 16]> {
-    if aad_start > aad.len()
+    if cipher.tag_len < 4 || cipher.tag_len > 16 || cipher.tag_len % 2 != 0
+        || aad_start > aad.len()
         || cipher.aad_len > aad.len() - aad_start
         || data_start > data.len()
         || cipher.size > data.len() - data_start {
@@ -114,6 +125,7 @@ pub fn tag(
         let encoded = aad_prefix(cipher.aad_len as u64, &mut prefix);
         let mut pos: usize = 0;
         while pos < encoded
+            invariant pos <= encoded
             decreases encoded - pos
         {
             state[pos] ^= prefix[pos];
@@ -121,6 +133,7 @@ pub fn tag(
         }
         let mut i: usize = 0;
         while i < cipher.aad_len
+            invariant pos < 16
             decreases cipher.aad_len - i
         {
             absorb(&cipher.keys, &mut state, pos, aad[aad_start + i]);
@@ -164,6 +177,10 @@ pub fn tag(
 }
 
 pub fn verify_tag(cipher: &Cipher, computed: &[u8; 16], wire: &[u8], start: usize) -> bool {
+    if cipher.tag_len < 4 || cipher.tag_len > 16 || cipher.tag_len % 2 != 0
+        || start > wire.len() || cipher.tag_len > wire.len() - start {
+        return false;
+    }
     subtle::reveal(subtle::equal_range(&computed, 0, &wire, start, cipher.tag_len))
 }
 

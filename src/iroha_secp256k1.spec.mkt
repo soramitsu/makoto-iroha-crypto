@@ -1,2 +1,6 @@
 /// Verify Iroha's compressed SEC1 public key and compact low-S ECDSA signature over SHA-256(message).
-pub fn verify(key: &[u8; 33], message: &[u8], signature: &[u8; 64]) -> bool;
+pub fn verify(key: &[u8; 33], message: &[u8], signature: &[u8; 64]) -> bool
+    ensures result ==> key[0] == 2 || key[0] == 3;
+
+example verify([5u8; 33], b"vote", [1u8; 64]) == false;
+example verify([4u8; 33], b"vote", [1u8; 64]) != true;

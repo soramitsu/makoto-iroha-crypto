@@ -29,7 +29,9 @@ pub fn start(key: &[u8; 16], nonce: &[u8; 12], aad_len: usize, size: usize) -> O
     })
 }
 
-fn stream(cipher: &Cipher, offset: usize) -> [u8; 16] {
+fn stream(cipher: &Cipher, offset: usize) -> [u8; 16]
+    requires offset < 68719476704
+{
     // valid_lengths reserves J0 and bounds every payload block to this counter domain.
     let position = (1 + offset / 16) as u32;
     let counter = ctr32_be::block_at(&cipher.counter, position);
@@ -44,7 +46,8 @@ pub fn tag(
     data_start: usize,
     encrypted: bool,
 ) -> Option<[u8; 16]> {
-    if aad_start > aad.len()
+    if !valid_lengths(cipher.aad_len as u64, cipher.size as u64)
+        || aad_start > aad.len()
         || cipher.aad_len > aad.len() - aad_start
         || data_start > data.len()
         || cipher.size > data.len() - data_start {
@@ -106,7 +109,7 @@ pub fn tag(
 }
 
 pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool {
-    if start > bytes.len() || cipher.size > bytes.len() - start {
+    if cipher.size > 68719476704 || start > bytes.len() || cipher.size > bytes.len() - start {
         return false;
     }
     let mut mask = [0u8; 16];
@@ -325,6 +328,9 @@ fn rfc8998_appendix_a1_matches_the_iroha_rust_vector() {
 }
 
 pub fn verify_tag(expected: &[u8; 16], wire: &[u8], start: usize) -> bool {
+    if start > wire.len() || wire.len() - start < 16 {
+        return false;
+    }
     subtle::reveal(subtle::equal_range(&expected, 0, &wire, start, 16))
 }
 

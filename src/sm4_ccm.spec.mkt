@@ -9,8 +9,23 @@ pub struct Cipher {
     tag_len: usize,
 }
 
+// A message occupies the last 15 - nonce_len octets of B0. Removing
+// eight bits at a time also handles the full eight-byte length field.
+spec fn unencoded(size: usize, used: int) -> usize
+    requires 0 <= used <= 8
+    decreases used
+{
+    if used == 0 { size } else { unencoded(size, used - 1) >> 8 }
+}
+
+spec fn parameters(nonce_len: usize, size: usize, tag_len: usize) -> bool {
+    7 <= nonce_len <= 13 && 4 <= tag_len <= 16 && tag_len % 2 == 0
+        && unencoded(size, 15 - nonce_len) == 0
+}
+
 /// Select a 7–13 byte nonce and an even tag width from 4 through 16.
 /// The message length must fit the counter width selected by the nonce.
+#[contract_model("sha256:dfb160574eaf2bc433d8fcdb71810495f96cf40ebb3ad382da268f68a160a6d7")]
 pub fn start(
     key: &[u8; 16],
     nonce: &[u8; 13],
@@ -18,10 +33,39 @@ pub fn start(
     aad_len: usize,
     size: usize,
     tag_len: usize,
-) -> Option<Cipher>;
+) -> Option<Cipher>
+    ensures (result != None) == parameters(nonce_len, size, tag_len)
+    ensures match result {
+        Some(c) => 7 <= nonce_len <= 13 && 4 <= tag_len <= 16 && tag_len % 2 == 0
+            && c.tag_len == tag_len && c.aad_len == aad_len && c.size == size,
+        None => true,
+    };
+
+// The short, medium and long AAD encodings occupy 2, 6 and 10 bytes.
+// Keep the unused suffix of the caller's buffer in each case.
+spec fn aad_width(length: u64) -> int {
+    if length < 0xff00 { 2 } else if length <= 0xffffffff { 6 } else { 10 }
+}
+
+spec fn aad_bytes(length: u64, before: [u8; 10]) -> [u8; 10] {
+    if length < 0xff00 {
+        before.update(0, (length >> 8) as% u8).update(1, length as% u8)
+    } else if length <= 0xffffffff {
+        before.update(0, 255u8).update(1, 254u8)
+            .update(2, (length >> 24) as% u8).update(3, (length >> 16) as% u8)
+            .update(4, (length >> 8) as% u8).update(5, length as% u8)
+    } else {
+        before.update(0, 255u8).update(1, 255u8)
+            .update(2, (length >> 56) as% u8).update(3, (length >> 48) as% u8)
+            .update(4, (length >> 40) as% u8).update(5, (length >> 32) as% u8)
+            .update(6, (length >> 24) as% u8).update(7, (length >> 16) as% u8)
+            .update(8, (length >> 8) as% u8).update(9, length as% u8)
+    }
+}
 
 /// Compute the transmitted tag over plaintext or ciphertext at the indicated offsets.
 /// Ciphertext is authenticated without writing plaintext to caller memory.
+#[contract_model("sha256:ac9279e55aa18b2ea74ae4a75753041eab0c37df1d49e0dfc049a20571991d92")]
 pub fn tag(
     cipher: &Cipher,
     aad: &[u8],
@@ -29,11 +73,37 @@ pub fn tag(
     data: &[u8],
     data_start: usize,
     encrypted: bool,
-) -> Option<[u8; 16]>;
+) -> Option<[u8; 16]>
+    ensures match result {
+        Some(t) => aad_start + cipher.aad_len <= aad.len() && data_start + cipher.size <= data.len(),
+        None => true,
+    };
 
 /// Check every byte of the selected tag before the caller releases any plaintext.
-pub fn verify_tag(cipher: &Cipher, computed: &[u8; 16], wire: &[u8], start: usize) -> bool;
+#[contract_model("sha256:c1756ef7ee387fa7f3fbc566501eccaf3d4c4ff3a0c25bbff6b6ace2238baa15")]
+pub fn verify_tag(cipher: &Cipher, computed: &[u8; 16], wire: &[u8], start: usize) -> bool
+    ensures result ==> 4 <= cipher.tag_len <= 16 && cipher.tag_len % 2 == 0
+        && start + cipher.tag_len <= wire.len()
+    ensures result == (4 <= cipher.tag_len <= 16 && cipher.tag_len % 2 == 0
+        && start as int + cipher.tag_len <= wire.len()
+        && subtle::equal_bit(subtle::differences(computed, 0, wire, start as int, cipher.tag_len as int)) == 1);
 
 /// Apply the CCM counter stream to an initialized message in place.
 /// For decryption, authenticate the ciphertext and supplied tag first.
-pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool;
+#[contract_model("sha256:aa5007c7466d57699fb9067fb4eeb0b02283233dcd338092a4e817932f11ede4")]
+pub fn apply_keystream(cipher: &Cipher, bytes: &mut [u8], start: usize) -> bool
+    ensures result ==> start + cipher.size <= bytes.len()
+    ensures !result ==> bytes == old(bytes);
+
+const SAMPLE: Cipher = Cipher {
+    keys: [0u32; 32], b0: [0u8; 16], a0: [0u8; 16], aad_len: 0, size: 1, tag_len: 16,
+};
+example start([0u8; 16], [0u8; 13], 14, 0, 1, 16) == None;
+example start([0u8; 16], [0u8; 13], 13, 0, 1, 5) != Some(SAMPLE);
+
+example tag(SAMPLE, [], 0, [], 0, true) == None;
+example tag(SAMPLE, [], 1, [0], 0, false) != Some([0u8; 16]);
+example verify_tag(SAMPLE, [0u8; 16], [0u8; 15], 0) == false;
+example verify_tag(SAMPLE, [0u8; 16], [0u8; 16], 1) != true;
+example apply_keystream(SAMPLE, [7] => [7], 1) == false;
+example apply_keystream(SAMPLE, [7] => [7], 2) != true;

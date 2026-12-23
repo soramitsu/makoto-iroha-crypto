@@ -5,10 +5,30 @@ pub struct Frontier {
     nodes: [u8; 2048],
 }
 
-pub fn empty() -> Frontier;
+#[contract_model("sha256:3b35c8484e8794e03608a462126a841d1a24309f765fe193eaa96521470d4eae")]
+pub fn empty() -> Frontier
+    ensures result.count == 0 && result.nodes == [0u8; 2048];
 
 /// Append one already marked application digest, in consensus order.
-pub fn append(tree: &mut Frontier, digest: &[u8; 32]) -> bool;
+#[contract_model("sha256:974f106d8b4aab967977dacba2c4967e12e40280a20a96b91fe8d90c2b14703f")]
+pub fn append(tree: &mut Frontier, digest: &[u8; 32]) -> bool
+    ensures result ==> tree.count == old(tree).count + 1 && (digest[31] & 1) == 1
+    ensures !result ==> tree == old(tree);
 
 /// Return the current root without consuming the accumulator.
-pub fn root(tree: &Frontier) -> Option<[u8; 32]>;
+#[contract_model("sha256:e6be99c10f7119be0cd79ccc07eb927ce1d5cdeee7cb374aa61dc52680eceb69")]
+pub fn root(tree: &Frontier) -> Option<[u8; 32]>
+    ensures (result == None) == (tree.count == 0);
+
+const EMPTY: Frontier = Frontier { count: 0, nodes: [0u8; 2048] };
+example empty() == EMPTY;
+example empty() != Frontier { count: 1, nodes: [0u8; 2048] };
+example append(EMPTY => EMPTY, [0u8; 32]) == false;
+example append(EMPTY => EMPTY, [2u8; 32]) != true;
+example root(EMPTY) == None;
+example root(EMPTY) != Some([0u8; 32]);
+
+/// The canonical accumulator before any marked leaf has been appended.
+pub spec fn empty_frontier() -> Frontier {
+    EMPTY
+}
